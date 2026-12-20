@@ -45,9 +45,11 @@ reg  last_wrn;
 wire negedge_wrn  = !wrn && last_wrn;
 
 // new request
-reg [6:0] phrase;
-reg       push, pull;
-reg [3:0] ch, new_att;
+reg [6:0] phrase, pending_phrase, active_phrase;
+reg       pull;
+reg [2:0] st, addr_lsb;
+wire      take = st==7 && pull && start==0 && ack==0;
+reg [3:0] ch, new_att, active_ch, active_att;
 reg       cmd;
 
 always @(posedge clk) begin
@@ -83,16 +85,17 @@ always @(posedge clk) begin
         cmd      <= 1'b0;
         stop     <= 4'd0;
         ch       <= 4'd0;
-        pull     <= 1'b1;
+        pull     <= 1'b0;
         phrase   <= 7'd0;
         new_att  <= 0;
     end else begin
         if( cen4 ) begin
             stop <= stop & busy;
         end
-        if( push ) pull <= 1'b0;
+        if( take ) pull <= 1'b0;
         if( negedge_wrn  ) begin // new write
             if( cmd ) begin // 2nd byte
+                pending_phrase <= phrase;
                 ch      <= din[7:4];
                 new_att <= din[3:0];
                 cmd     <= 1'b0;
@@ -111,10 +114,9 @@ end
 
 reg [17:0] new_start;
 reg [17:8] new_stop;
-reg [ 2:0] st, addr_lsb;
 reg        wrom;
 
-assign rom_addr = { phrase, addr_lsb };
+assign rom_addr = { active_phrase, addr_lsb };
 
 // Request phrase address
 always @(posedge clk) begin
@@ -124,9 +126,10 @@ always @(posedge clk) begin
         start_addr <= 0;
         stop_addr  <= 0;
         start      <= 0;
-        push       <= 0;
+        active_phrase <= 0;
         addr_lsb   <= 0;
     end else begin
+        start <= start & ~ack;
         if( st!=7 ) begin
             wrom <= 0;
             if( !wrom && rom_ok ) begin
@@ -135,14 +138,15 @@ always @(posedge clk) begin
                 wrom     <= 1;
             end
         end
-        case( st )
+        if( st==7 || (!wrom && rom_ok) ) case( st )
             7: begin
-                start    <= start & ~ack;
                 addr_lsb <= 0;
-                if(pull) begin
+                if(take) begin
                     st       <= 0;
                     wrom     <= 1;
-                    push     <= 1;
+                    active_phrase <= pending_phrase;
+                    active_ch     <= ch;
+                    active_att    <= new_att;
                 end
             end
             0:;
@@ -152,11 +156,10 @@ always @(posedge clk) begin
             4: new_stop [17:16] <= rom_data[1:0];
             5: new_stop [15: 8] <= rom_data;
             6: begin
-                start       <= ch;
+                start       <= active_ch;
                 start_addr  <= new_start;
                 stop_addr   <= {new_stop[17:8], rom_data} ;
-                att         <= new_att;
-                push        <= 0;
+                att         <= active_att;
             end
         endcase
     end
