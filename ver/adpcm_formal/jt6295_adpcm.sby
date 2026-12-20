@@ -1,0 +1,30 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 5
+cover: mode cover
+cover: depth 38
+
+[engines]
+prove: abc pdr
+cover: smtbmc bitwuzla
+
+[script]
+plugin -i slang
+read_slang --formal --top jt6295_adpcm jt6295_adpcm.v jt6295_sh_rst.v properties.sv
+prep -top jt6295_adpcm
+cover: delete -input w:cen w:en w:data
+cover: add -input polarity 1
+cover: connect -set data[3] polarity
+cover: connect -set cen 1'b1
+cover: connect -set en 1'b1
+cover: connect -set data[2:0] 3'b111
+check -assert
+
+[files]
+../../hdl/jt6295_adpcm.v
+../../hdl/jt6295_sh_rst.v
+properties.sv
